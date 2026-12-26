@@ -4,6 +4,10 @@ A hands-on DevOps project that uses GitLab CI/CD to build, test, scan and contai
 
 **Orchestration:** GitLab CI/CD · **Pipeline file:** [`.gitlab-ci.yml`](.gitlab-ci.yml)
 
+**GitLab project:** [devops-group6412952/vprofile](https://gitlab.com/devops-group6412952/vprofile)
+
+> The pipeline runs on GitLab. A copy of this repository on GitHub shows the code, but GitHub does not run `.gitlab-ci.yml`.
+
 ## Pipeline overview
 
 ![Successful GitLab pipeline with the failure notification job skipped](docs/screenshots/pipeline.png)
