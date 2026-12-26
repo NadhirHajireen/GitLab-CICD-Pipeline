@@ -1,0 +1,101 @@
+stages:
+  - build
+  - test
+  - security-scan
+  - notify
+  - docker
+
+variables:
+  PROJECT_NAME: vprofile
+  JAVA_OPTS: ${JAVA_OPTIONS}
+
+# Build Stage
+build-job:
+  stage: build
+  image: maven:3.9.9-eclipse-temurin-17
+  rules:
+    #Trigger build for main and develop branches
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+    #Trigger build for merge requests 
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    #Trigger when started manually
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    #Trigger on schedule
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    #Otherwise, do not trigger the job
+    - when: never
+  script:
+    - echo "Building the project ${PROJECT_NAME}..."
+    - mvn install -DskipTests
+  after_script:
+    - ls -la 
+  artifacts:
+    paths:
+      - target/*.war
+    when: always
+
+# Test Stage
+test-job:
+  stage: test
+  image: maven:3.9.9-eclipse-temurin-17
+  needs: [build-job]
+  rules:
+    #Trigger build for main and develop branches
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+    #Trigger build for merge requests 
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    #Trigger when started manually
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    #Trigger on schedule
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    #Otherwise, do not trigger the job
+    - when: never
+  script:
+    - echo "Running unit tests in the project ${PROJECT_NAME}..."
+    - mvn test
+    - mvn checkstyle:check || true
+  allow_failure: true
+
+security-scan-job:
+  stage: security-scan
+  image:
+    name: ghcr.io/aquasecurity/trivy:0.69.2
+    entrypoint: [""]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  needs: [build-job]
+  script:
+    - echo "Running security scan on the project ${PROJECT_NAME}..."
+    - trivy fs --format json --exit-code 0 --vuln-type os,library --output trivy-report.json .
+  after_script:
+    - ls -la 
+  artifacts:
+    paths:
+      - trivy-report.json
+    when: always
+
+#Docker Build and Publish Stage
+docker-build-publish-job:
+  stage: docker
+  image: docker:latest
+  services:
+    - docker:dind
+  needs: [test-job, security-scan-job]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+    IMAGE_TAG: $CI_COMMIT_SHA
+  script:
+    - echo "Logging into Docker Container Registry..."
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
+    - echo "Building Docker image with custom Dockerfile..."
+    - docker build -f Docker-files/app/multistage/Dockerfile -t $CI_REGISTRY_IMAGE:$IMAGE_TAG .
+    - docker push $CI_REGISTRY_IMAGE:$IMAGE_TAG
+
+notify-on-failure-job:
+  stage: notify
+  script:
+    - echo "Build or test failed for project ${PROJECT_NAME}. Please check the pipeline logs for details."
+  when: on_failure
